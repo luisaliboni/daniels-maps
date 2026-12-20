@@ -22,6 +22,18 @@
     max-height: calc(100% - 32px); overflow: auto; background: white; border-radius: 18px;
     box-shadow: 0 4px 20px rgba(0,0,0,.2); padding: 16px; }
   h1 { margin: 0 0 12px; font-size: 24px; }
+  .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  #fold { display: none; background: #f1f3f4; padding: 6px 12px; font-size: 14px; font-weight: 600; }
+  .panel.mini .fold-area, .panel.mini .big-btn:disabled, .panel.mini #drive:disabled ~ .hint { display: none; }
+  @media (max-width: 760px) {
+    .panel { top: auto; bottom: 0; left: 0; width: 100%; max-height: 62vh; border-radius: 18px 18px 0 0;
+      padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+    h1 { font-size: 20px; margin-bottom: 10px; }
+    #fold { display: block; }
+    .leaflet-bottom.leaflet-right { bottom: auto; top: 10px; }
+    body.driving .leaflet-bottom.leaflet-right { top: auto; bottom: 120px; }
+    .suggest { top: auto; bottom: 100%; margin: 0 0 4px; }
+  }
   h2 { margin: 16px 0 8px; font-size: 17px; }
   button { font: inherit; cursor: pointer; border: none; border-radius: 999px; }
   button:disabled { opacity: .4; cursor: default; }
@@ -118,11 +130,12 @@
 
 <div id="map"></div>
 
-<div class="panel">
-  <h1>🗺️ Daniel's Maps</h1>
+<div class="panel" id="panel">
+  <div class="head"><h1>🗺️ Daniel's Maps</h1><button id="fold">▾ Less</button></div>
 
   <div class="box"><input id="search" placeholder="Search anywhere in the world… 🔍" autocomplete="off"><div class="suggest"></div></div>
   <div id="message"></div>
+  <div class="fold-area">
   <div class="chips" id="chips"></div>
 
   <h2>Directions</h2>
@@ -136,12 +149,15 @@
     <button data-mode="walk">🚶 Walk</button>
   </div>
 
+  </div>
   <div id="summary"></div>
   <button id="drive" class="big-btn" disabled>🚗 Start driving</button>
   <button id="practice" class="big-btn" disabled>🎮 Practice drive</button>
   <p class="hint">Grown-ups: put the phone in a holder and keep your eyes on the road 👀</p>
+  <div class="fold-area">
   <ol id="steps"></ol>
   <div class="made-by">Made by Daniel 🚀</div>
+  </div>
 </div>
 
 <!-- The driving screen -->
@@ -427,7 +443,7 @@ async function updateRoute() {
   if (r.error) { $("summary").innerHTML = `<small>Can't reach the internet right now 📡</small>`; return; }
   route = r;
   drawRoute(r);
-  map.fitBounds(r.points, { paddingTopLeft: [panelWidth(), 40], paddingBottomRight: [60, 40] });
+  map.fitBounds(r.points, fitPad());
   const mode = MODES[modeName];
   $("summary").innerHTML = r.plane
     ? `<span class="plane">✈️ ${formatTime(r.duration)}</span><small>No roads go there, so let's take a plane! ${formatDist(r.meters)}</small>`
@@ -447,7 +463,18 @@ async function updateRoute() {
   $("drive").disabled = r.plane;
 }
 
-const panelWidth = () => (innerWidth > 760 ? 400 : 20);
+const isPhone = () => innerWidth <= 760;
+const panelWidth = () => (isPhone() ? 20 : 400);
+// leave room for the panel when showing a whole trip
+const fitPad = () => isPhone()
+  ? { paddingTopLeft: [20, 60], paddingBottomRight: [20, $("panel").offsetHeight + 20] }
+  : { paddingTopLeft: [400, 40], paddingBottomRight: [60, 40] };
+function setFold(mini) {
+  $("panel").classList.toggle("mini", mini);
+  $("fold").textContent = mini ? "▴ More" : "▾ Less";
+}
+$("fold").onclick = () => setFold(!$("panel").classList.contains("mini"));
+if (isPhone()) setFold(true);
 
 // =====================================================
 //  DRIVING!  (turn-by-turn, with a voice, like a real car map)
@@ -662,7 +689,7 @@ $("practice").onclick = () => { if (route) startNav("sim"); };
 $("drive").onclick = () => { if (toPlace) startNav("gps"); };
 $("endBtn").onclick = () => {
   stopNav();
-  if (route) { drawRoute(route); map.fitBounds(route.points, { paddingTopLeft: [panelWidth(), 40], paddingBottomRight: [60, 40] }); }
+  if (route) { drawRoute(route); map.fitBounds(route.points, fitPad()); }
   else if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
 };
 $("voiceBtn").onclick = () => {
