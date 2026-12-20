@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daniel's Maps</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #e3e7d9; }
+  #map { position: fixed; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  #map.dragging { cursor: grabbing; }
+
+  .panel { position: fixed; top: 16px; left: 16px; width: min(350px, calc(100% - 32px));
+    max-height: calc(100% - 32px); overflow: auto; background: white; border-radius: 18px;
+    box-shadow: 0 4px 20px rgba(0,0,0,.18); padding: 16px; }
+  h1 { margin: 0 0 12px; font-size: 24px; }
+  h2 { margin: 16px 0 8px; font-size: 17px; }
+  button { font: inherit; cursor: pointer; border: none; border-radius: 999px; }
+  button:disabled { opacity: .4; cursor: default; }
+
+  .search { display: flex; gap: 6px; }
+  .search input { flex: 1; font: inherit; padding: 10px 14px; border: 2px solid #dadce0;
+    border-radius: 999px; outline: none; }
+  .search input:focus { border-color: #1a73e8; }
+  .search button { background: #1a73e8; color: white; padding: 0 14px; font-size: 18px; }
+  #message { color: #c5221f; min-height: 0; margin-top: 6px; font-size: 14px; }
+
+  .card { display: flex; gap: 12px; align-items: center; margin-top: 12px; padding: 12px;
+    background: #f1f6fe; border-radius: 14px; }
+  .card[hidden] { display: none; }
+  .card .big { font-size: 40px; }
+  .card .name { font-weight: 700; font-size: 18px; margin-bottom: 6px; }
+  .card button { padding: 6px 10px; margin-right: 4px; background: white; border: 2px solid #1a73e8;
+    color: #1a73e8; font-size: 14px; }
+
+  .row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .row span { width: 44px; font-size: 14px; color: #555; }
+  .row select { flex: 1; font: inherit; padding: 8px 10px; border: 2px solid #dadce0; border-radius: 12px;
+    background: white; }
+  #swap { background: #f1f3f4; padding: 4px 12px; font-size: 14px; margin: -2px 0 8px 52px; }
+
+  .modes { display: flex; gap: 6px; margin: 4px 0 10px; }
+  .modes button { flex: 1; padding: 8px 4px; background: #f1f3f4; font-size: 15px; }
+  .modes button.on { background: #d2e3fc; color: #174ea6; font-weight: 700; }
+
+  #summary { font-size: 22px; font-weight: 700; color: #188038; min-height: 4px; }
+  #summary small { display: block; font-size: 14px; color: #555; font-weight: 400; }
+  #go { width: 100%; margin-top: 10px; padding: 12px; background: #1a73e8; color: white;
+    font-size: 18px; font-weight: 700; }
+  #steps { list-style: none; padding: 0; margin: 12px 0 0; }
+  #steps li { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid #eee; font-size: 15px; }
+  #steps li .icon { font-size: 20px; width: 26px; text-align: center; }
+  #steps li small { color: #666; display: block; }
+
+  .zoom { position: fixed; right: 16px; bottom: 24px; display: flex; flex-direction: column; gap: 8px; }
+  .zoom button { width: 48px; height: 48px; background: white; font-size: 24px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+
+  #toast { position: fixed; left: 50%; top: 24px; transform: translateX(-50%) translateY(-120px);
+    background: #188038; color: white; font-size: 22px; font-weight: 700; padding: 14px 24px;
+    border-radius: 999px; box-shadow: 0 4px 16px rgba(0,0,0,.25); transition: transform .4s; }
+  #toast.show { transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<canvas id="map"></canvas>
+
+<div class="panel">
+  <h1>🗺️ Daniel's Maps</h1>
+
+  <form id="searchForm" class="search">
+    <input id="search" placeholder="Search a place… try “pizza”" list="placeList" autocomplete="off">
+    <button title="Search">🔍</button>
+  </form>
+  <datalist id="placeList"></datalist>
+  <div id="message"></div>
+
+  <div id="placeCard" class="card" hidden>
+    <div class="big" id="pcEmoji"></div>
+    <div>
+      <div class="name" id="pcName"></div>
+      <button id="pcFrom">🟢 Start here</button>
+      <button id="pcTo">🏁 Go here</button>
+    </div>
+  </div>
+
+  <h2>Directions</h2>
+  <div class="row"><span>From</span><select id="from"></select></div>
+  <button id="swap" title="Swap">⇅ swap</button>
+  <div class="row"><span>To</span><select id="to"></select></div>
+
+  <div class="modes">
+    <button data-mode="car" class="on">🚗 Car</button>
+    <button data-mode="bike">🚲 Bike</button>
+    <button data-mode="walk">🚶 Walk</button>
+  </div>
+
+  <div id="summary"></div>
+  <button id="go" disabled>▶️ Go!</button>
+  <ol id="steps"></ol>
+</div>
+
+<div class="zoom">
+  <button id="zin" title="Zoom in">+</button>
+  <button id="zout" title="Zoom out">−</button>
+  <button id="zfit" title="See the whole town">🏙️</button>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// =====================================================
+//  THE TOWN  (the map is a grid of little squares)
+// =====================================================
+const COLS = 25, ROWS = 17;   // how many squares wide and tall
+const CELL = 48;              // how big one square is
+
+// The lake sits in the middle. Roads can't go through water!
+const LAKE = { x1: 13, x2: 19, y1: 5, y2: 11 };
+function inLake(x, y) {
+  return x >= LAKE.x1 && x <= LAKE.x2 && y >= LAKE.y1 && y <= LAKE.y2;
+}
+
+// A road is every 4th row and every 4th column (but not in the lake)
+function isRoad(x, y) {
+  if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return false;
+  if (inLake(x, y)) return false;
+  return x % 4 === 0 || y % 4 === 0;
+}
+
+// Street names (Daniel can change these!)
+const ROW_STREETS = { 0: "Sunny Street", 4: "Maple Avenue", 8: "Rocket Road", 12: "Banana Boulevard", 16: "Dino Drive" };
+const COL_STREETS = { 0: "Pizza Lane", 4: "Robot Road", 8: "Star Street", 12: "Cookie Court",
+                      16: "Dragon Way", 20: "Lego Lane", 24: "Comet Avenue" };
+
+// The places in town (add more here!)
+const PLACES = [
+  { id: "home",     name: "Home",           emoji: "🏠", x: 1,  y: 1 },
+  { id: "school",   name: "School",         emoji: "🏫", x: 5,  y: 3 },
+  { id: "pizza",    name: "Pizza Place",    emoji: "🍕", x: 9,  y: 1 },
+  { id: "fire",     name: "Fire Station",   emoji: "🚒", x: 15, y: 3 },
+  { id: "hospital", name: "Hospital",       emoji: "🏥", x: 21, y: 1 },
+  { id: "toys",     name: "Toy Store",      emoji: "🧸", x: 3,  y: 6 },
+  { id: "icecream", name: "Ice Cream Shop", emoji: "🍦", x: 11, y: 6 },
+  { id: "airport",  name: "Airport",        emoji: "✈️", x: 23, y: 6 },
+  { id: "library",  name: "Library",        emoji: "📚", x: 7,  y: 9 },
+  { id: "park",     name: "Big Park",       emoji: "🌳", x: 2,  y: 11 },
+  { id: "zoo",      name: "Zoo",            emoji: "🦁", x: 5,  y: 13 },
+  { id: "stadium",  name: "Soccer Stadium", emoji: "⚽", x: 13, y: 14 },
+  { id: "candy",    name: "Candy Store",    emoji: "🍬", x: 19, y: 13 },
+  { id: "beach",    name: "Beach",          emoji: "🏖️", x: 23, y: 15 },
+];
+
+// Special colors for some blocks
+function blockColor(x, y) {
+  if (inLake(x, y)) return "#a8d4fb";
+  const b = Math.floor(x / 4) + "," + Math.floor(y / 4);
+  if (b === "0,2") return "#bfe3b4";  // park
+  if (b === "1,3") return "#d4ecc0";  // zoo
+  if (b === "5,3") return "#f7e3a8";  // beach sand
+  if (b === "5,1") return "#dfe1e5";  // airport
+  return "#f3f1ea";
+}
+
+// The door of a place = the road square right next to it
+function doorOf(place) {
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    if (isRoad(place.x + dx, place.y + dy)) return { x: place.x + dx, y: place.y + dy };
+  }
+}
+const center = (c) => ({ x: (c.x + 0.5) * CELL, y: (c.y + 0.5) * CELL });
+
+// =====================================================
+//  FINDING THE WAY  (the computer tries every road and
+//  keeps the shortest one, with the fewest turns)
+// =====================================================
+const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+function findPath(start, goal) {
+  const key = (x, y, d) => x + "," + y + "," + d;
+  const best = new Map(), prev = new Map(), done = new Set();
+  const open = [];
+  for (let d = 0; d < 4; d++) { best.set(key(start.x, start.y, d), 0); open.push({ x: start.x, y: start.y, d, cost: 0 }); }
+  let end = null;
+  while (open.length) {
+    let bi = 0;
+    for (let i = 1; i < open.length; i++) if (open[i].cost < open[bi].cost) bi = i;
+    const cur = open.splice(bi, 1)[0];
+    const ck = key(cur.x, cur.y, cur.d);
+    if (done.has(ck)) continue;
+    done.add(ck);
+    if (cur.x === goal.x && cur.y === goal.y) { end = ck; break; }
+    for (let nd = 0; nd < 4; nd++) {
+      const nx = cur.x + DIRS[nd][0], ny = cur.y + DIRS[nd][1];
+      if (!isRoad(nx, ny)) continue;
+      const cost = cur.cost + 1 + (nd !== cur.d ? 0.01 : 0); // tiny extra cost for turning
+      const nk = key(nx, ny, nd);
+      if (cost < (best.get(nk) ?? Infinity)) { best.set(nk, cost); prev.set(nk, ck); open.push({ x: nx, y: ny, d: nd, cost }); }
+    }
+  }
+  if (!end) return null;
+  const path = [];
+  for (let k = end; k; k = prev.get(k)) { const [x, y] = k.split(",").map(Number); path.unshift({ x, y }); }
+  return path;
+}
+
+const MODES = {
+  car:  { emoji: "🚗", kmh: 40, verb: "Drive", animSpeed: 7 },
+  bike: { emoji: "🚲", kmh: 15, verb: "Ride",  animSpeed: 4 },
+  walk: { emoji: "🚶", kmh: 5,  verb: "Walk",  animSpeed: 2.2 },
+};
+const formatDist = (m) => m < 1000 ? m + " m" : (m / 1000).toFixed(1) + " km";
+
+function makeSteps(path, mode, to) {
+  const steps = [];
+  let prevDir = null;
+  for (let i = 0; i < path.length - 1; ) {
+    const dx = path[i + 1].x - path[i].x, dy = path[i + 1].y - path[i].y;
+    let j = i;
+    while (j < path.length - 1 && path[j + 1].x - path[j].x === dx && path[j + 1].y - path[j].y === dy) j++;
+    const street = dx !== 0 ? ROW_STREETS[path[i].y] : COL_STREETS[path[i].x];
+    let icon, text;
+    if (!prevDir) {
+      const way = dx > 0 ? "right" : dx < 0 ? "left" : dy > 0 ? "down" : "up";
+      icon = "🟢"; text = `Start going ${way} on <b>${street}</b>`;
+    } else {
+      const right = prevDir[0] * dy - prevDir[1] * dx > 0;
+      icon = right ? "➡️" : "⬅️"; text = `Turn ${right ? "right" : "left"} onto <b>${street}</b>`;
+    }
+    steps.push({ icon, text, sub: `${mode.verb} ${formatDist((j - i) * 100)}` });
+    prevDir = [dx, dy];
+    i = j;
+  }
+  steps.push({ icon: "🏁", text: `You're at <b>${to.emoji} ${to.name}</b>!`, sub: "" });
+  return steps;
+}
+
+// =====================================================
+//  THE SCREEN
+// =====================================================
+const canvas = document.getElementById("map");
+const ctx = canvas.getContext("2d");
+const $ = (id) => document.getElementById(id);
+let W = 0, H = 0, DPR = 1;
+let zoom = 1, offX = 0, offY = 0;      // camera
+let selected = null;                   // the place you clicked
+let route = null;                      // { points, path, from, to }
+let modeName = "car";
+let trip = null;                       // the moving car
+let fromId = "home", toId = "";
+
+function resize() {
+  DPR = window.devicePixelRatio || 1;
+  W = innerWidth; H = innerHeight;
+  canvas.width = W * DPR; canvas.height = H * DPR;
+}
+const panelSpace = () => (W > 760 ? 382 : 0);
+
+function fitTown() {
+  const left = panelSpace();
+  zoom = Math.min((W - left - 40) / (COLS * CELL), (H - 40) / (ROWS * CELL));
+  zoom = Math.max(0.35, Math.min(zoom, 2.5));
+  offX = left + (W - left - COLS * CELL * zoom) / 2;
+  offY = (H - ROWS * CELL * zoom) / 2;
+}
+function lookAt(wx, wy) {
+  const cx = panelSpace() + (W - panelSpace()) / 2;
+  offX = cx - wx * zoom; offY = H / 2 - wy * zoom;
+}
+function zoomAt(factor, sx, sy) {
+  const nz = Math.max(0.35, Math.min(zoom * factor, 3.5));
+  offX = sx - (sx - offX) * (nz / zoom);
+  offY = sy - (sy - offY) * (nz / zoom);
+  zoom = nz;
+}
+
+function drawText(text, x, y, size, color, weight = "600") {
+  ctx.font = `${weight} ${size}px system-ui, -apple-system, sans-serif`;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.lineWidth = 3; ctx.strokeStyle = "white"; ctx.lineJoin = "round";
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = color; ctx.fillText(text, x, y);
+}
+
+function draw(now) {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = "#e3e7d9"; ctx.fillRect(0, 0, W, H);
+  ctx.setTransform(DPR * zoom, 0, 0, DPR * zoom, DPR * offX, DPR * offY);
+
+  // ground and blocks
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    ctx.fillStyle = blockColor(x, y);
+    ctx.fillRect(x * CELL, y * CELL, CELL + 0.5, CELL + 0.5);
+  }
+  // lake ducks
+  ctx.font = "26px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText("🦆", 15 * CELL, 7 * CELL); ctx.fillText("🦆", 18 * CELL, 10 * CELL);
+  drawText("Duck Lake", 16.5 * CELL, 8.5 * CELL, 15, "#1967d2", "700");
+
+  // roads: gray edge first, then white on top
+  for (const [color, grow] of [["#c9ccd1", 3], ["#ffffff", 0]]) {
+    ctx.fillStyle = color;
+    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+      if (isRoad(x, y)) ctx.fillRect(x * CELL + 6 - grow, y * CELL + 6 - grow, CELL - 12 + grow * 2, CELL - 12 + grow * 2);
+      // connect road squares together
+      if (isRoad(x, y) && isRoad(x + 1, y)) ctx.fillRect(x * CELL + CELL / 2, y * CELL + 6 - grow, CELL, CELL - 12 + grow * 2);
+      if (isRoad(x, y) && isRoad(x, y + 1)) ctx.fillRect(x * CELL + 6 - grow, y * CELL + CELL / 2, CELL - 12 + grow * 2, CELL);
+    }
+  }
+  // street names
+  for (const [row, name] of Object.entries(ROW_STREETS))
+    for (const x of [2, 10, 18]) if (isRoad(x, +row)) drawText(name, (x + 0.5) * CELL, (+row + 0.5) * CELL, 10, "#70757a");
+  for (const [col, name] of Object.entries(COL_STREETS))
+    for (const y of [2, 10, 14]) if (isRoad(+col, y)) {
+      ctx.save(); ctx.translate((+col + 0.5) * CELL, (y + 0.5) * CELL); ctx.rotate(-Math.PI / 2);
+      drawText(name, 0, 0, 10, "#70757a"); ctx.restore();
+    }
+
+  // the blue route line
+  if (route) {
+    const pts = route.points;
+    for (const [color, width] of [["#1558b0", 13], ["#4c8df6", 8]]) {
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = "round"; ctx.lineJoin = "round";
+      ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke();
+    }
+  }
+
+  // places
+  for (const p of PLACES) {
+    const c = center(p);
+    const isOn = selected === p || (route && (route.from === p || route.to === p));
+    ctx.beginPath(); ctx.arc(c.x, c.y, isOn ? 22 : 19, 0, Math.PI * 2);
+    ctx.fillStyle = "white"; ctx.fill();
+    ctx.lineWidth = isOn ? 4 : 2;
+    ctx.strokeStyle = route && route.to === p ? "#d93025" : route && route.from === p ? "#188038" : isOn ? "#1a73e8" : "#9aa0a6";
+    ctx.stroke();
+    ctx.font = "24px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "black";
+    ctx.fillText(p.emoji, c.x, c.y + 1);
+    drawText(p.name, c.x, c.y + 31, 12, "#202124", "700");
+  }
+
+  // the moving car / bike / walker
+  if (trip) {
+    const t = (now - trip.start) / 1000 * MODES[trip.mode].animSpeed * CELL;
+    let left = t, i = 0;
+    const pts = trip.points;
+    while (i < trip.lens.length && left > trip.lens[i]) { left -= trip.lens[i]; i++; }
+    if (i >= trip.lens.length) { arrived(); }
+    else {
+      const a = pts[i], b = pts[i + 1], f = left / trip.lens[i];
+      const x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f;
+      ctx.save(); ctx.translate(x, y - 4);
+      if (b.x > a.x) ctx.scale(-1, 1);     // face the way we're going
+      ctx.font = "34px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(MODES[trip.mode].emoji, 0, 0);
+      ctx.restore();
+    }
+  }
+  requestAnimationFrame(draw);
+}
+
+// =====================================================
+//  BUTTONS AND CLICKS
+// =====================================================
+const byId = (id) => PLACES.find((p) => p.id === id);
+
+function fillMenus() {
+  const opts = PLACES.map((p) => `<option value="${p.id}">${p.emoji} ${p.name}</option>`).join("");
+  $("from").innerHTML = opts;
+  $("to").innerHTML = `<option value="">Choose a place…</option>` + opts;
+  $("placeList").innerHTML = PLACES.map((p) => `<option value="${p.name}">`).join("");
+  $("from").value = fromId; $("to").value = toId;
+}
+
+function updateRoute() {
+  trip = null;
+  route = null;
+  $("steps").innerHTML = ""; $("summary").innerHTML = ""; $("go").disabled = true;
+  const from = byId(fromId), to = byId(toId);
+  if (!from || !to) return;
+  if (from === to) { $("summary").innerHTML = "You're already there! 😄"; return; }
+  const path = findPath(doorOf(from), doorOf(to));
+  if (!path) { $("summary").innerHTML = "Oops, no road goes there 🚧"; return; }
+  const mode = MODES[modeName];
+  const meters = (path.length - 1) * 100;
+  const minutes = Math.max(1, Math.round(meters / 1000 / mode.kmh * 60));
+  route = { from, to, path, points: [center(from), ...path.map(center), center(to)] };
+  $("summary").innerHTML = `${mode.emoji} ${minutes} min <small>${formatDist(meters)} · ${from.emoji} → ${to.emoji}</small>`;
+  $("steps").innerHTML = makeSteps(path, mode, to).map((s) =>
+    `<li><span class="icon">${s.icon}</span><span>${s.text}<small>${s.sub}</small></span></li>`).join("");
+  $("go").disabled = false;
+}
+
+function selectPlace(p) {
+  selected = p;
+  $("placeCard").hidden = !p;
+  if (p) { $("pcEmoji").textContent = p.emoji; $("pcName").textContent = p.name; }
+}
+
+let toastTimer;
+function toast(text) {
+  $("toast").textContent = text; $("toast").classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("show"), 3000);
+}
+function arrived() {
+  const to = trip.to;
+  trip = null;
+  toast(`🎉 You made it to ${to.emoji} ${to.name}!`);
+}
+
+$("from").onchange = (e) => { fromId = e.target.value; updateRoute(); };
+$("to").onchange = (e) => { toId = e.target.value; updateRoute(); };
+$("swap").onclick = () => { if (!toId) return; [fromId, toId] = [toId, fromId]; fillMenus(); updateRoute(); };
+document.querySelectorAll(".modes button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll(".modes button").forEach((x) => x.classList.toggle("on", x === b));
+  modeName = b.dataset.mode; updateRoute();
+});
+$("go").onclick = () => {
+  if (!route) return;
+  const pts = route.points;
+  const lens = pts.slice(1).map((p, i) => Math.hypot(p.x - pts[i].x, p.y - pts[i].y));
+  trip = { points: pts, lens, start: performance.now(), mode: modeName, to: route.to };
+};
+$("pcFrom").onclick = () => { fromId = selected.id; fillMenus(); updateRoute(); };
+$("pcTo").onclick = () => { toId = selected.id; fillMenus(); updateRoute(); };
+
+$("searchForm").onsubmit = (e) => {
+  e.preventDefault();
+  const q = $("search").value.trim().toLowerCase();
+  if (!q) return;
+  const p = PLACES.find((p) => p.name.toLowerCase().includes(q) || p.id.includes(q));
+  if (!p) { $("message").textContent = "Hmm, I can't find that place 🤔"; return; }
+  $("message").textContent = "";
+  selectPlace(p);
+  if (zoom < 1.3) zoom = 1.3;
+  const c = center(p); lookAt(c.x, c.y);
+};
+
+// dragging and clicking the map
+let drag = null;
+canvas.addEventListener("pointerdown", (e) => {
+  drag = { x: e.clientX, y: e.clientY, ox: offX, oy: offY, moved: false };
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (Math.abs(dx) + Math.abs(dy) > 4) { drag.moved = true; canvas.classList.add("dragging"); }
+  offX = drag.ox + dx; offY = drag.oy + dy;
+});
+canvas.addEventListener("pointerup", (e) => {
+  canvas.classList.remove("dragging");
+  if (drag && !drag.moved) {
+    const wx = (e.clientX - offX) / zoom, wy = (e.clientY - offY) / zoom;
+    const hit = PLACES.find((p) => { const c = center(p); return Math.hypot(c.x - wx, c.y - wy) < 26; });
+    selectPlace(hit || null);
+  }
+  drag = null;
+});
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  zoomAt(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX, e.clientY);
+}, { passive: false });
+$("zin").onclick = () => zoomAt(1.25, panelSpace() + (W - panelSpace()) / 2, H / 2);
+$("zout").onclick = () => zoomAt(1 / 1.25, panelSpace() + (W - panelSpace()) / 2, H / 2);
+$("zfit").onclick = fitTown;
+addEventListener("resize", () => { resize(); fitTown(); });
+
+// start!
+resize(); fitTown(); fillMenus();
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>

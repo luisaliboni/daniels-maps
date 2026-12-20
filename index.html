@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daniel's Maps</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b6e3d">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Daniel's Maps">
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<script src="leaflet/leaflet.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #map { position: fixed; inset: 0; }
+
+  .panel { position: fixed; z-index: 1000; top: 16px; left: 16px; width: min(370px, calc(100% - 32px));
+    max-height: calc(100% - 32px); overflow: auto; background: white; border-radius: 18px;
+    box-shadow: 0 4px 20px rgba(0,0,0,.2); padding: 16px; }
+  h1 { margin: 0 0 12px; font-size: 24px; }
+  h2 { margin: 16px 0 8px; font-size: 17px; }
+  button { font: inherit; cursor: pointer; border: none; border-radius: 999px; }
+  button:disabled { opacity: .4; cursor: default; }
+
+  .box { position: relative; flex: 1; }
+  .box input { width: 100%; font: inherit; font-size: 16px; padding: 10px 14px; border: 2px solid #dadce0;
+    border-radius: 999px; outline: none; }
+  .box input:focus { border-color: #1a73e8; }
+  .suggest { position: absolute; z-index: 5; top: 100%; left: 0; right: 0; margin-top: 4px; background: white;
+    border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.2); overflow: hidden; }
+  .suggest:empty { display: none; }
+  .suggest div { padding: 9px 14px; cursor: pointer; font-size: 14px; border-top: 1px solid #f1f3f4; }
+  .suggest div:hover, .suggest div.active { background: #e8f0fe; }
+  .suggest b { display: block; font-size: 15px; }
+  .suggest small { color: #666; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chips button { background: #f1f3f4; padding: 5px 10px; font-size: 13px; }
+  .chips button:hover { background: #e8f0fe; }
+  #message { color: #c5221f; font-size: 14px; margin-top: 6px; }
+  #message:empty { display: none; }
+
+  .row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .row > span { width: 44px; font-size: 14px; color: #555; flex: none; }
+  .small-btns { display: flex; gap: 6px; margin: -2px 0 8px 52px; }
+  .small-btns button { background: #f1f3f4; padding: 3px 12px; font-size: 13px; }
+
+  .modes { display: flex; gap: 6px; margin: 4px 0 10px; }
+  .modes button { flex: 1; padding: 8px 4px; background: #f1f3f4; font-size: 15px; }
+  .modes button.on { background: #d2e3fc; color: #174ea6; font-weight: 700; }
+
+  #summary { font-size: 22px; font-weight: 700; color: #188038; }
+  #summary small { display: block; font-size: 14px; color: #555; font-weight: 400; }
+  #summary .plane { color: #1a73e8; }
+  .big-btn { width: 100%; margin-top: 10px; padding: 12px; color: white; font-size: 18px; font-weight: 700; }
+  #drive { background: #188038; }
+  #practice { background: #1a73e8; }
+  .hint { font-size: 13px; color: #666; margin: 8px 4px 0; text-align: center; }
+  #steps { list-style: none; padding: 0; margin: 12px 0 0; }
+  #steps li { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid #eee; font-size: 15px; }
+  #steps li .icon { font-size: 20px; width: 26px; text-align: center; flex: none; }
+  #steps li small { color: #666; display: block; }
+  .made-by { text-align: center; font-size: 13px; color: #888; margin-top: 14px; }
+
+  .pop b { font-size: 16px; display: block; }
+  .pop small { color: #555; display: block; margin: 2px 0 8px; }
+  .pop button { padding: 5px 10px; margin: 2px 4px 0 0; background: white; border: 2px solid #1a73e8;
+    color: #1a73e8; font-size: 13px; }
+
+  .emoji-pin { font-size: 30px; line-height: 1; text-align: center; filter: drop-shadow(0 2px 2px rgba(0,0,0,.4)); }
+  .navarrow { width: 44px; height: 44px; display: grid; place-items: center; font-size: 36px;
+    filter: drop-shadow(0 3px 4px rgba(0,0,0,.45)); }
+
+  .layer-btn { background: white; padding: 8px 12px; font-size: 15px; font-weight: 600;
+    box-shadow: 0 2px 8px rgba(0,0,0,.3); border-radius: 12px; }
+
+  /* ---------- DRIVING SCREEN ---------- */
+  #driveTop, #driveBottom, #recenter { display: none; }
+  body.driving .panel { display: none; }
+  body.driving #driveTop, body.driving #driveBottom { display: flex; }
+  body.driving .leaflet-bottom.leaflet-right { bottom: 120px; }
+  #driveTop { position: fixed; z-index: 1000; top: 12px; left: 12px; right: 12px; max-width: 640px; margin: 0 auto;
+    background: #0b6e3d; color: white; border-radius: 18px; padding: 14px 18px; gap: 16px; align-items: center;
+    box-shadow: 0 4px 18px rgba(0,0,0,.35); }
+  #turnIcon { font-size: 52px; line-height: 1; }
+  #turnDist { font-size: 34px; font-weight: 800; line-height: 1.1; }
+  #turnText { font-size: 20px; line-height: 1.25; }
+  #turnText b { font-weight: 800; }
+  #driveBottom { position: fixed; z-index: 1000; bottom: 0; left: 0; right: 0; background: white;
+    padding: 14px 18px calc(14px + env(safe-area-inset-bottom)); gap: 14px; align-items: center;
+    box-shadow: 0 -4px 18px rgba(0,0,0,.2); border-radius: 18px 18px 0 0; }
+  #eta { flex: 1; }
+  #etaTime { font-size: 28px; font-weight: 800; color: #188038; }
+  #etaMore { font-size: 15px; color: #555; }
+  #speed { width: 64px; height: 64px; border-radius: 50%; border: 4px solid #d93025; display: grid;
+    place-items: center; text-align: center; font-weight: 800; font-size: 20px; line-height: 1; flex: none; }
+  #speed small { display: block; font-size: 10px; font-weight: 600; color: #555; }
+  .drive-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .drive-btns button { padding: 10px 14px; background: #f1f3f4; font-size: 16px; font-weight: 600; }
+  .drive-btns button.on { background: #d2e3fc; color: #174ea6; }
+  #endBtn { background: #d93025; color: white; }
+  body.driving #recenter.show { display: block; }
+  #recenter { position: fixed; z-index: 1000; left: 16px; bottom: 120px; background: white; padding: 10px 16px;
+    font-size: 16px; font-weight: 700; color: #1a73e8; box-shadow: 0 2px 10px rgba(0,0,0,.3); }
+
+  #toast { position: fixed; z-index: 2000; left: 50%; top: 24px; transform: translateX(-50%) translateY(-160px);
+    background: #188038; color: white; font-size: 22px; font-weight: 700; padding: 14px 24px; max-width: 90vw;
+    border-radius: 24px; box-shadow: 0 4px 16px rgba(0,0,0,.25); transition: transform .4s; text-align: center; }
+  #toast.show { transform: translateX(-50%) translateY(0); }
+  body.driving #toast { top: 150px; }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div class="panel">
+  <h1>🗺️ Daniel's Maps</h1>
+
+  <div class="box"><input id="search" placeholder="Search anywhere in the world… 🔍" autocomplete="off"><div class="suggest"></div></div>
+  <div id="message"></div>
+  <div class="chips" id="chips"></div>
+
+  <h2>Directions</h2>
+  <div class="row"><span>From</span><div class="box"><input id="fromInput" placeholder="Where do you start?" autocomplete="off"><div class="suggest"></div></div></div>
+  <div class="small-btns"><button id="myLocation">📍 Where I am</button><button id="swap">⇅ swap</button></div>
+  <div class="row"><span>To</span><div class="box"><input id="toInput" placeholder="Where do you want to go?" autocomplete="off"><div class="suggest"></div></div></div>
+
+  <div class="modes">
+    <button data-mode="car" class="on">🚗 Car</button>
+    <button data-mode="bike">🚲 Bike</button>
+    <button data-mode="walk">🚶 Walk</button>
+  </div>
+
+  <div id="summary"></div>
+  <button id="drive" class="big-btn" disabled>🚗 Start driving</button>
+  <button id="practice" class="big-btn" disabled>🎮 Practice drive</button>
+  <p class="hint">Grown-ups: put the phone in a holder and keep your eyes on the road 👀</p>
+  <ol id="steps"></ol>
+  <div class="made-by">Made by Daniel 🚀</div>
+</div>
+
+<!-- The driving screen -->
+<div id="driveTop">
+  <div id="turnIcon">⬆️</div>
+  <div><div id="turnDist"></div><div id="turnText"></div></div>
+</div>
+<div id="driveBottom">
+  <div id="speed">0<small>km/h</small></div>
+  <div id="eta"><div id="etaTime"></div><div id="etaMore"></div></div>
+  <div class="drive-btns">
+    <span id="simSpeeds"></span>
+    <button id="voiceBtn">🔊</button>
+    <button id="endBtn">End</button>
+  </div>
+</div>
+<button id="recenter">🧭 Re-center</button>
+
+<div id="toast"></div>
+
+<script>
+// =====================================================
+//  THE MAP  (real map pictures of the whole world!)
+// =====================================================
+const map = L.map("map", { zoomControl: false, worldCopyJump: true, minZoom: 2 }).setView([25, 0], 2);
+
+const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
+const streetMap = L.tileLayer(ESRI + "World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+  maxZoom: 19, attribution: "Map &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors",
+}).addTo(map);
+const satellite = L.layerGroup([
+  L.tileLayer(ESRI + "World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics" }),
+  L.tileLayer(ESRI + "Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 }),
+  L.tileLayer(ESRI + "Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 }),
+]);
+
+// Button to switch between Map and Satellite (pictures from space!)
+const LayerButton = L.Control.extend({
+  onAdd() {
+    const b = L.DomUtil.create("button", "layer-btn");
+    b.textContent = "🛰️ Satellite";
+    L.DomEvent.disableClickPropagation(b);
+    b.onclick = () => {
+      if (map.hasLayer(streetMap)) { map.removeLayer(streetMap); satellite.addTo(map); b.textContent = "🗺️ Map"; }
+      else { map.removeLayer(satellite); streetMap.addTo(map); b.textContent = "🛰️ Satellite"; }
+    };
+    return b;
+  },
+});
+new LayerButton({ position: "bottomright" }).addTo(map);
+L.control.zoom({ position: "bottomright" }).addTo(map);
+L.control.scale({ position: "bottomright" }).addTo(map);
+
+// Famous places to fly to
+const FAMOUS = [
+  { name: "Eiffel Tower", emoji: "🗼", lat: 48.8584, lng: 2.2945, where: "Paris, France" },
+  { name: "Statue of Liberty", emoji: "🗽", lat: 40.6892, lng: -74.0445, where: "New York, USA" },
+  { name: "Christ the Redeemer", emoji: "⛰️", lat: -22.9519, lng: -43.2105, where: "Rio de Janeiro, Brazil" },
+  { name: "Pyramids of Giza", emoji: "🔺", lat: 29.9792, lng: 31.1342, where: "Giza, Egypt" },
+  { name: "Sydney Opera House", emoji: "🎭", lat: -33.8568, lng: 151.2153, where: "Sydney, Australia" },
+  { name: "Great Wall of China", emoji: "🧱", lat: 40.3588, lng: 116.0168, where: "Beijing, China" },
+  { name: "Niagara Falls", emoji: "💦", lat: 43.0799, lng: -79.0747, where: "Ontario, Canada" },
+];
+
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// =====================================================
+//  SEARCHING  (asks a free world map search: Photon)
+// =====================================================
+function placeFromPhoton(f) {
+  const p = f.properties;
+  const [lng, lat] = f.geometry.coordinates;
+  const street = p.street ? (p.housenumber ? p.housenumber + " " : "") + p.street : "";
+  const name = p.name || street || p.city || p.state || p.country || "Somewhere";
+  const where = [...new Set([street, p.city, p.state, p.country])].filter((x) => x && x !== name).join(", ");
+  return { name, where, lat, lng, emoji: "📍" };
+}
+
+async function searchPlaces(text, signal) {
+  const c = map.getCenter();
+  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(text)}&limit=6&lang=en` +
+              (map.getZoom() > 5 ? `&lat=${c.lat}&lon=${c.lng}` : "");
+  const data = await (await fetch(url, { signal })).json();
+  return data.features.map(placeFromPhoton);
+}
+
+async function whatIsHere(lat, lng) {
+  try {
+    const data = await (await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&lang=en`)).json();
+    if (data.features.length) return { ...placeFromPhoton(data.features[0]), lat, lng };
+  } catch (e) {}
+  return { name: "This spot", where: `${lat.toFixed(4)}, ${lng.toFixed(4)}`, lat, lng, emoji: "📍" };
+}
+
+// A search box that shows suggestions while you type
+function searchBox(input, onPick) {
+  const list = input.nextElementSibling;
+  let timer, controller, results = [];
+  const show = (items) => {
+    results = items;
+    list.innerHTML = "";
+    items.forEach((p, i) => {
+      const d = document.createElement("div");
+      if (i === 0) d.className = "active";
+      d.innerHTML = `<b></b><small></small>`;
+      d.querySelector("b").textContent = `${p.emoji} ${p.name}`;
+      d.querySelector("small").textContent = p.where;
+      d.onmousedown = (e) => { e.preventDefault(); pick(p); };
+      list.appendChild(d);
+    });
+  };
+  const pick = (p) => { input.value = p.name; show([]); onPick(p); };
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    const text = input.value.trim();
+    if (text.length < 2) { show([]); return; }
+    timer = setTimeout(async () => {
+      controller?.abort(); controller = new AbortController();
+      const famous = FAMOUS.filter((f) => f.name.toLowerCase().includes(text.toLowerCase()));
+      try { show([...famous, ...(await searchPlaces(text, controller.signal))].slice(0, 7)); $("message").textContent = ""; }
+      catch (e) { if (e.name !== "AbortError") $("message").textContent = "Can't reach the internet right now 📡"; }
+    }, 350);
+  });
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && results[0]) pick(results[0]); });
+  input.addEventListener("blur", () => setTimeout(() => show([]), 150));
+}
+
+// =====================================================
+//  PINS AND POPUPS
+// =====================================================
+const pinIcon = (emoji) => L.divIcon({ className: "emoji-pin", html: emoji, iconSize: [36, 36], iconAnchor: [18, 32] });
+let searchPin = null, fromPlace = null, toPlace = null, fromPin = null, toPin = null;
+
+function popupFor(p) {
+  const div = document.createElement("div");
+  div.className = "pop";
+  div.innerHTML = `<b></b><small></small><button class="f">🟢 Start here</button><button class="t">🏁 Go here</button>`;
+  div.querySelector("b").textContent = `${p.emoji} ${p.name}`;
+  div.querySelector("small").textContent = p.where;
+  div.querySelector(".f").onclick = () => { setFrom(p); map.closePopup(); };
+  div.querySelector(".t").onclick = () => { setTo(p); map.closePopup(); };
+  return div;
+}
+
+function showPlace(p, fly = true) {
+  if (searchPin) map.removeLayer(searchPin);
+  searchPin = L.marker([p.lat, p.lng], { icon: pinIcon(p.emoji) }).addTo(map);
+  searchPin.bindPopup(popupFor(p), { offset: [0, -24] }).openPopup();
+  if (fly) map.flyTo([p.lat, p.lng], Math.max(map.getZoom(), 16), { duration: 2.5 });
+}
+
+function setFrom(p) {
+  fromPlace = p; $("fromInput").value = p.name;
+  if (fromPin) map.removeLayer(fromPin);
+  fromPin = L.marker([p.lat, p.lng], { icon: pinIcon("🟢") }).addTo(map).bindPopup(popupFor(p), { offset: [0, -24] });
+  updateRoute();
+}
+function setTo(p) {
+  toPlace = p; $("toInput").value = p.name;
+  if (toPin) map.removeLayer(toPin);
+  toPin = L.marker([p.lat, p.lng], { icon: pinIcon("🏁") }).addTo(map).bindPopup(popupFor(p), { offset: [0, -24] });
+  updateRoute();
+}
+
+// Click anywhere on the map to find out what's there
+map.on("click", async (e) => {
+  if (nav) return;
+  showPlace(await whatIsHere(e.latlng.lat, e.latlng.lng), false);
+});
+
+// =====================================================
+//  FINDING THE WAY  (asks a free route finder: OSRM)
+// =====================================================
+const MODES = {
+  car:  { emoji: "🚗", verb: "Drive", start: "🚗 Start driving", url: "routed-car/route/v1/driving", kmh: 50 },
+  bike: { emoji: "🚲", verb: "Ride",  start: "🚲 Start riding",  url: "routed-bike/route/v1/bike",   kmh: 18 },
+  walk: { emoji: "🚶", verb: "Walk",  start: "🚶 Start walking", url: "routed-foot/route/v1/foot",   kmh: 5 },
+};
+let modeName = "car", routeLine = null, route = null, askNumber = 0;
+
+function formatDist(m) {
+  if (m < 1000) return Math.round(m / 10) * 10 + " m";
+  return (m < 10000 ? (m / 1000).toFixed(1) : Math.round(m / 1000).toLocaleString()) + " km";
+}
+function formatTime(s) {
+  const min = Math.max(1, Math.round(s / 60));
+  if (min < 60) return min + " min";
+  const h = Math.floor(min / 60), m = min % 60;
+  if (h < 24) return h + " h" + (m ? " " + m + " min" : "");
+  const d = Math.floor(h / 24), hh = h % 24;
+  return d + (d === 1 ? " day" : " days") + (hh ? " " + hh + " h" : "");
+}
+const clock = (secondsFromNow) => new Date(Date.now() + secondsFromNow * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+// Turn one step from the route finder into words and a picture
+const TURN_ICONS = { left: "⬅️", right: "➡️", "slight left": "↖️", "slight right": "↗️", "sharp left": "⬅️",
+                     "sharp right": "➡️", straight: "⬆️", uturn: "↩️" };
+function instruction(s) {
+  const m = s.maneuver, name = s.name, mod = m.modifier || "straight";
+  const onto = name ? ` onto ${name}` : "", on = name ? ` on ${name}` : "";
+  let icon, say;
+  if (m.type === "depart") { icon = "🟢"; say = `Start${on}`; }
+  else if (m.type === "arrive") { icon = "🏁"; say = "You have arrived"; }
+  else if (/roundabout|rotary/.test(m.type)) { icon = "🔄"; say = `At the roundabout, take exit ${m.exit || 1}${onto}`; }
+  else if (mod === "straight") { icon = "⬆️"; say = `Keep going straight${on}`; }
+  else if (mod === "uturn") { icon = "↩️"; say = `Make a U-turn${on}`; }
+  else { icon = TURN_ICONS[mod] || "➡️"; say = `Turn ${mod}${onto}`; }
+  const html = name ? esc(say).replace(esc(name), `<b>${esc(name)}</b>`) : esc(say);
+  return { icon, say, html, name, type: m.type, distance: s.distance };
+}
+
+// Adds up how far along the road each point is
+function measure(points) {
+  const cum = [0];
+  for (let i = 1; i < points.length; i++) cum.push(cum[i - 1] + points[i - 1].distanceTo(points[i]));
+  return cum;
+}
+
+async function getRoute(from, to, mName) {
+  const mode = MODES[mName];
+  let data = null;
+  try {
+    const url = `https://routing.openstreetmap.de/${mode.url}/${from.lng},${from.lat};${to.lng},${to.lat}` +
+                `?overview=full&geometries=geojson&steps=true`;
+    data = await (await fetch(url)).json();
+  } catch (e) {}
+  if (!data) return { error: true };
+  // If there's no road (like across the ocean), fly there by plane!
+  const farFromRoad = data.waypoints?.some((w) => w.distance > 3000);
+  if (data.code !== "Ok" || farFromRoad) return planeRoute(from, to);
+
+  const r = data.routes[0];
+  const points = r.geometry.coordinates.map(([lng, lat]) => L.latLng(lat, lng));
+  const cum = measure(points), total = cum[cum.length - 1];
+  const raw = r.legs[0].steps, sum = raw.reduce((s, x) => s + x.distance, 0) || 1;
+  let d = 0;
+  const steps = raw.map((s) => { const st = { ...instruction(s), startDist: d * total / sum }; d += s.distance; return st; });
+  return { plane: false, mode: mName, emoji: mode.emoji, points, cum, total, duration: r.duration, steps };
+}
+
+function planeRoute(from, to) {
+  const a = L.latLng(from.lat, from.lng), b = L.latLng(to.lat, to.lng);
+  const meters = a.distanceTo(b), lift = Math.min(25, meters / 400000);
+  const points = [];
+  for (let i = 0; i <= 60; i++) {
+    const t = i / 60;   // a curvy flight path
+    points.push(L.latLng(a.lat + (b.lat - a.lat) * t + Math.sin(Math.PI * t) * lift, a.lng + (b.lng - a.lng) * t));
+  }
+  const cum = measure(points), total = cum[cum.length - 1];
+  const hours = meters / 1000 / 850 + 0.5;  // planes fly about 850 km every hour
+  return { plane: true, mode: "plane", emoji: "✈️", points, cum, total, meters, duration: hours * 3600,
+    steps: [
+      { icon: "🛫", html: `Take off from <b>${esc(from.name || "here")}</b>`, say: "Take off!", startDist: 0, type: "depart", distance: total },
+      { icon: "🛬", html: `Land at <b>${esc(to.name)}</b> 🎉`, say: `Landing at ${to.name}`, startDist: total, type: "arrive", distance: 0 },
+    ] };
+}
+
+function drawRoute(r) {
+  if (routeLine) map.removeLayer(routeLine);
+  routeLine = r.plane
+    ? L.polyline(r.points, { color: "#1a73e8", weight: 4, dashArray: "10 10" })
+    : L.layerGroup([L.polyline(r.points, { color: "#1558b0", weight: 10, opacity: 0.9 }),
+                    L.polyline(r.points, { color: "#4c8df6", weight: 6 })]);
+  routeLine.addTo(map);
+}
+
+function clearRoute() {
+  if (routeLine) map.removeLayer(routeLine);
+  routeLine = null; route = null;
+  $("summary").innerHTML = ""; $("steps").innerHTML = "";
+  $("practice").disabled = true;
+  $("drive").disabled = !toPlace;
+}
+
+async function updateRoute() {
+  clearRoute();
+  if (!fromPlace || !toPlace) return;
+  const number = ++askNumber;
+  $("summary").innerHTML = `<small>Finding the way… 🔎</small>`;
+  const r = await getRoute(fromPlace, toPlace, modeName);
+  if (number !== askNumber) return;  // you asked for a newer route already
+  if (r.error) { $("summary").innerHTML = `<small>Can't reach the internet right now 📡</small>`; return; }
+  route = r;
+  drawRoute(r);
+  map.fitBounds(r.points, { paddingTopLeft: [panelWidth(), 40], paddingBottomRight: [60, 40] });
+  const mode = MODES[modeName];
+  $("summary").innerHTML = r.plane
+    ? `<span class="plane">✈️ ${formatTime(r.duration)}</span><small>No roads go there, so let's take a plane! ${formatDist(r.meters)}</small>`
+    : `${mode.emoji} ${formatTime(r.duration)} <small>${formatDist(r.total)}</small>`;
+
+  // the list of turns (little paths with no name get added to the step before)
+  const list = [];
+  for (const s of r.steps) {
+    const last = list[list.length - 1];
+    if (last && !s.name && !r.plane && s.type !== "arrive") last.distance += s.distance;
+    else list.push({ ...s });
+  }
+  $("steps").innerHTML = list.slice(0, 80).map((s) =>
+    `<li><span class="icon">${s.icon}</span><span>${s.html}<small>${s.distance > 0 && !r.plane ? mode.verb + " " + formatDist(s.distance) : ""}</small></span></li>`
+  ).join("") + (list.length > 80 ? `<li><span class="icon">…</span><span>and ${list.length - 80} more steps!</span></li>` : "");
+  $("practice").disabled = false;
+  $("drive").disabled = r.plane;
+}
+
+const panelWidth = () => (innerWidth > 760 ? 400 : 20);
+
+// =====================================================
+//  DRIVING!  (turn-by-turn, with a voice, like a real car map)
+// =====================================================
+let nav = null, voiceOn = true, simSpeed = 5, wakeLock = null;
+
+function say(text) {
+  if (!voiceOn || !window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "en-US";
+  speechSynthesis.speak(u);
+}
+function spokenDist(m) {
+  if (m < 1000) return Math.round(m / 50) * 50 + " meters";
+  return (m / 1000).toFixed(1).replace(".0", "") + " kilometers";
+}
+function bearing(a, b) {
+  const r = Math.PI / 180, y = Math.sin((b.lng - a.lng) * r) * Math.cos(b.lat * r);
+  const x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos((b.lng - a.lng) * r);
+  return Math.atan2(y, x) / r;
+}
+// Where on the road are we after going "d" meters?
+function pointAt(r, d) {
+  let i = 0;
+  while (i < r.cum.length - 2 && r.cum[i + 1] < d) i++;
+  const a = r.points[i], b = r.points[i + 1] || a, len = r.cum[i + 1] - r.cum[i] || 1;
+  const f = Math.max(0, Math.min(1, (d - r.cum[i]) / len));
+  return L.latLng(a.lat + (b.lat - a.lat) * f, a.lng + (b.lng - a.lng) * f);
+}
+// Which spot on the road is closest to where the car really is?
+function project(r, here, from = -Infinity, to = Infinity) {
+  let best = { dist: Infinity, along: 0 };
+  const kx = Math.cos(here.lat * Math.PI / 180) * 111320, ky = 110540;
+  for (let i = 0; i < r.points.length - 1; i++) {
+    if (r.cum[i + 1] < from || r.cum[i] > to) continue;
+    const a = r.points[i], b = r.points[i + 1];
+    const ax = (a.lng - here.lng) * kx, ay = (a.lat - here.lat) * ky;
+    const dx = (b.lng - here.lng) * kx - ax, dy = (b.lat - here.lat) * ky - ay, len2 = dx * dx + dy * dy;
+    const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+    const d = Math.hypot(ax + t * dx, ay + t * dy);
+    if (d < best.dist) best = { dist: d, along: r.cum[i] + t * (r.cum[i + 1] - r.cum[i]) };
+  }
+  return best;
+}
+
+const navIcon = (plane) => L.divIcon({
+  className: "", iconSize: [44, 44], iconAnchor: [22, 22],
+  html: plane ? `<div class="navarrow">✈️</div>`
+    : `<div class="navarrow"><svg width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="white"/>` +
+      `<path d="M22 6 L34 34 L22 27 L10 34 Z" fill="#1a73e8" stroke="#0b4fb3" stroke-width="2" stroke-linejoin="round"/></svg></div>`,
+});
+
+async function keepScreenOn() { try { wakeLock = await navigator.wakeLock?.request("screen"); } catch (e) {} }
+
+function startNav(kind) {
+  stopNav();
+  nav = { kind, route: null, distAlong: 0, spoken: {}, follow: true, heading: 0, speed: 0, offCount: 0, arrived: false };
+  document.body.classList.add("driving");
+  $("recenter").classList.remove("show");
+  map.closePopup();
+  keepScreenOn();
+  $("simSpeeds").innerHTML = kind === "sim"
+    ? [1, 5, 20].map((n) => `<button data-sim="${n}" class="${n === simSpeed ? "on" : ""}">${n}×</button>`).join(" ") : "";
+  $("simSpeeds").querySelectorAll("button").forEach((b) => b.onclick = () => {
+    simSpeed = +b.dataset.sim;
+    $("simSpeeds").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+  });
+
+  if (kind === "sim") {
+    useRoute(route);
+    say(route.plane ? `Let's fly to ${toPlace.name}!` : `Let's go to ${toPlace.name}!`);
+    nav.last = performance.now();
+    nav.frame = requestAnimationFrame(simTick);
+  } else {
+    showBanner("📡", "", "Finding where you are…");
+    if (!navigator.geolocation) { showBanner("😕", "", "This device can't find where you are"); return; }
+    nav.watch = navigator.geolocation.watchPosition(onFix, (err) => {
+      showBanner("😕", "", err.code === 1 ? "Please say <b>Allow</b> so the map can see where you are" : "Can't find where you are yet…");
+    }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+  }
+}
+
+function useRoute(r) {
+  nav.route = r; nav.distAlong = 0; nav.spoken = {};
+  drawRoute(r);
+  if (nav.marker) map.removeLayer(nav.marker);
+  nav.marker = L.marker(r.points[0], { icon: navIcon(r.plane), zIndexOffset: 1000, interactive: false }).addTo(map);
+  map.setView(r.points[0], r.plane ? 4 : 17, { animate: false });
+  updateNavScreen();
+}
+
+function moveCar(pos) {
+  nav.marker.setLatLng(pos);
+  const el = nav.marker.getElement()?.firstChild;
+  if (el) el.style.transform = `rotate(${nav.route.plane ? nav.heading - 45 : nav.heading}deg)`;
+  if (nav.follow) map.setView(pos, map.getZoom(), { animate: false });
+}
+
+// Practice drive: the computer pretends to drive along the road
+function simTick(now) {
+  if (!nav || nav.kind !== "sim") return;
+  const r = nav.route, dt = Math.min(0.1, (now - nav.last) / 1000);
+  nav.last = now;
+  const kmh = r.plane ? 850 : MODES[r.mode].kmh;
+  const metersPerSecond = r.plane ? r.total / 25 : kmh / 3.6 * simSpeed;
+  nav.distAlong = Math.min(r.total, nav.distAlong + metersPerSecond * dt);
+  nav.speed = kmh / 3.6;
+  const pos = pointAt(r, nav.distAlong), ahead = pointAt(r, Math.min(r.total, nav.distAlong + 20));
+  if (pos.distanceTo(ahead) > 1) nav.heading = bearing(pos, ahead);
+  moveCar(pos);
+  updateNavScreen();
+  if (nav.distAlong >= r.total) return arrive();
+  nav.frame = requestAnimationFrame(simTick);
+}
+
+// Real drive: the phone's GPS says where the car is
+async function onFix(p) {
+  if (!nav || nav.arrived) return;
+  const here = L.latLng(p.coords.latitude, p.coords.longitude);
+  if (p.coords.speed != null) nav.speed = p.coords.speed;
+  if (!nav.route) {                     // first time: find the way from here
+    if (nav.busy) return;
+    nav.busy = true;
+    const r = await getRoute({ ...here, name: "here" }, toPlace, modeName);
+    if (!nav) return;
+    nav.busy = false;
+    if (r.error) { showBanner("📡", "", "Can't reach the internet right now"); return; }
+    if (r.plane) { showBanner("🌊", "", "No roads go there from here!"); return; }
+    useRoute(r);
+    say(`Let's go to ${toPlace.name}!`);
+  }
+  if (nav.lastPos && nav.lastPos.distanceTo(here) > 3) nav.heading = p.coords.heading ?? bearing(nav.lastPos, here);
+  nav.lastPos = here;
+  moveCar(here);
+
+  let pr = project(nav.route, here, nav.distAlong - 100, nav.distAlong + 2000);
+  if (pr.dist > 50) pr = project(nav.route, here);
+  if (pr.dist > 50) {                   // we left the blue line: find a new way
+    if (++nav.offCount >= 3 && !nav.busy) {
+      nav.busy = true;
+      say("Finding a new way");
+      showBanner("🔄", "", "Finding a new way…");
+      const r = await getRoute({ ...here, name: "here" }, toPlace, modeName);
+      if (!nav) return;
+      nav.busy = false; nav.offCount = 0;
+      if (!r.error && !r.plane) useRoute(r);
+    }
+    return;
+  }
+  nav.offCount = 0;
+  nav.distAlong = pr.along;
+  updateNavScreen();
+  if (nav.route.total - nav.distAlong < 25) arrive();
+}
+
+function showBanner(icon, dist, html) {
+  $("turnIcon").textContent = icon;
+  $("turnDist").textContent = dist;
+  $("turnText").innerHTML = html;
+}
+
+function updateNavScreen() {
+  const r = nav.route;
+  if (!r) return;
+  const next = r.steps.find((s) => s.startDist > nav.distAlong + 3) || r.steps[r.steps.length - 1];
+  const toNext = Math.max(0, next.startDist - nav.distAlong);
+  showBanner(next.icon, r.plane ? "" : formatDist(toNext), next.html);
+
+  const left = Math.max(0, r.total - nav.distAlong);
+  const secondsLeft = r.duration * left / r.total;
+  $("etaTime").textContent = formatTime(secondsLeft);
+  $("etaMore").textContent = `${formatDist(r.plane ? r.meters * left / r.total : left)} · arrive ${clock(secondsLeft)}`;
+  $("speed").innerHTML = `${Math.round(nav.speed * 3.6)}<small>km/h</small>`;
+
+  // the voice tells you about the next turn
+  if (r.plane) return;
+  const i = r.steps.indexOf(next), early = r.mode === "car" ? 300 : 80;
+  if (toNext < early && toNext > 60 && !nav.spoken[i + "early"]) {
+    nav.spoken[i + "early"] = true;
+    say(`In ${spokenDist(toNext)}, ${next.say}`);
+  }
+  if (toNext <= 40 && !nav.spoken[i + "now"]) {
+    nav.spoken[i + "now"] = nav.spoken[i + "early"] = true;
+    say(next.say);
+  }
+}
+
+function arrive() {
+  if (nav.arrived) return;
+  nav.arrived = true;
+  cancelAnimationFrame(nav.frame);
+  if (nav.watch != null) navigator.geolocation.clearWatch(nav.watch);
+  showBanner("🏁", "", `You made it to <b>${esc(toPlace.name)}</b>! 🎉`);
+  $("etaTime").textContent = "Arrived!";
+  $("etaMore").textContent = clock(0);
+  if (!nav.spoken.arrived) { nav.spoken.arrived = true; say(`You have arrived at ${toPlace.name}!`); }
+  toast(`🎉 You made it to ${toPlace.name}!`);
+}
+
+function stopNav() {
+  if (!nav) return;
+  cancelAnimationFrame(nav.frame);
+  if (nav.watch != null) navigator.geolocation.clearWatch(nav.watch);
+  if (nav.marker) map.removeLayer(nav.marker);
+  nav = null;
+  window.speechSynthesis?.cancel();
+  try { wakeLock?.release(); } catch (e) {}
+  document.body.classList.remove("driving");
+}
+
+$("practice").onclick = () => { if (route) startNav("sim"); };
+$("drive").onclick = () => { if (toPlace) startNav("gps"); };
+$("endBtn").onclick = () => {
+  stopNav();
+  if (route) { drawRoute(route); map.fitBounds(route.points, { paddingTopLeft: [panelWidth(), 40], paddingBottomRight: [60, 40] }); }
+  else if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+};
+$("voiceBtn").onclick = () => {
+  voiceOn = !voiceOn;
+  $("voiceBtn").textContent = voiceOn ? "🔊" : "🔇";
+  if (!voiceOn) window.speechSynthesis?.cancel();
+};
+map.on("dragstart", () => { if (nav) { nav.follow = false; $("recenter").classList.add("show"); } });
+$("recenter").onclick = () => {
+  if (!nav) return;
+  nav.follow = true; $("recenter").classList.remove("show");
+  if (nav.marker) map.setView(nav.marker.getLatLng(), nav.route?.plane ? 4 : 17);
+};
+
+let toastTimer;
+function toast(text) {
+  $("toast").textContent = text; $("toast").classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("show"), 3500);
+}
+
+// =====================================================
+//  HOOK UP THE BUTTONS
+// =====================================================
+searchBox($("search"), (p) => showPlace(p));
+searchBox($("fromInput"), setFrom);
+searchBox($("toInput"), setTo);
+
+FAMOUS.forEach((f) => {
+  const b = document.createElement("button");
+  b.textContent = `${f.emoji} ${f.name}`;
+  b.onclick = () => showPlace(f);
+  $("chips").appendChild(b);
+});
+
+$("myLocation").onclick = () => {
+  if (!navigator.geolocation) { $("message").textContent = "This device can't find where you are 😕"; return; }
+  $("fromInput").value = "Finding you… 📡";
+  navigator.geolocation.getCurrentPosition(
+    (p) => setFrom({ name: "Where I am", where: "", emoji: "📍", lat: p.coords.latitude, lng: p.coords.longitude }),
+    () => { $("fromInput").value = ""; $("message").textContent = "Can't find where you are. Did you say Allow? 📡"; },
+    { enableHighAccuracy: true, timeout: 15000 });
+};
+
+$("swap").onclick = () => {
+  const a = fromPlace, b = toPlace;
+  fromPlace = toPlace = null;
+  if (b) setFrom(b);
+  if (a) setTo(a);
+  else { $("toInput").value = ""; if (toPin) map.removeLayer(toPin); toPin = null; }
+};
+document.querySelectorAll(".modes button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll(".modes button").forEach((x) => x.classList.toggle("on", x === b));
+  modeName = b.dataset.mode;
+  $("drive").textContent = MODES[modeName].start;
+  updateRoute();
+});
+
+// Lets the phone install the app and open it fast
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
