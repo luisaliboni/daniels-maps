@@ -158,7 +158,7 @@
   <p class="hint">Grown-ups: put the phone in a holder and keep your eyes on the road 👀</p>
   <div class="fold-area">
   <ol id="steps"></ol>
-  <div class="made-by">Made by Daniel 🚀</div>
+  <div class="made-by">Made by Daniel 🚀 · version 4</div>
   </div>
 </div>
 
@@ -696,16 +696,34 @@ function needPlace(input, text) {
 function wakeUpVoice() {   // phones only let the voice talk after you tap something
   try { speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch (e) {}
 }
-$("practice").onclick = () => {
+$("practice").onclick = async () => {
+  wakeUpVoice();
+  if (!toPlace) await useTypedPlace("toInput", setTo);
+  if (!fromPlace) await useTypedPlace("fromInput", setFrom);
+  for (let i = 0; i < 30 && toPlace && fromPlace && !route; i++) await new Promise((r) => setTimeout(r, 200));
   if (!toPlace) return needPlace("toInput", "First, pick where you want to go in the To box 🏁");
   if (!fromPlace) return needPlace("fromInput", "Now pick where you start in the From box (or tap 📍 Where I am) 🟢");
   if (!route) return toast("Still finding the way… try again in a second 🔎", true);
-  wakeUpVoice(); startNav("sim");
+  startNav("sim");
 };
-$("drive").onclick = () => {
-  if (!toPlace) return needPlace("toInput", "First, pick where you want to go in the To box 🏁");
+// If you typed a place but didn't tap it in the list, use the first thing the search finds
+async function useTypedPlace(input, set) {
+  const text = $(input).value.trim();
+  if (text.length < 2) return false;
+  try {
+    const famous = FAMOUS.filter((f) => f.name.toLowerCase().includes(text.toLowerCase()));
+    const found = famous.length ? famous : await searchPlaces(text);
+    if (!found.length) return false;
+    set(found[0]);
+    return true;
+  } catch (e) { return false; }
+}
+$("drive").onclick = async () => {
+  wakeUpVoice();
+  if (!toPlace && !(await useTypedPlace("toInput", setTo)))
+    return needPlace("toInput", "First, pick where you want to go in the To box 🏁");
   if (route && route.plane) return toast("No roads go there! Try 🎮 Practice drive to fly ✈️", true);
-  wakeUpVoice(); startNav("gps");
+  startNav("gps");
 };
 $("endBtn").onclick = () => {
   stopNav();

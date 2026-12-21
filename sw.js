@@ -1,6 +1,6 @@
 // Keeps the app's own files on the phone so it opens fast.
 // Map pictures, search and routes always come fresh from the internet.
-const CACHE = "daniels-maps-v1";
+const CACHE = "daniels-maps-v4";
 const FILES = ["./", "index.html", "manifest.json", "leaflet/leaflet.js", "leaflet/leaflet.css",
                "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 
@@ -17,7 +17,7 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin || e.request.method !== "GET") return;
   // try the internet first (to get Daniel's newest version), use the saved copy if offline
   e.respondWith(
-    fetch(e.request).then((res) => {
+    fetch(e.request, { cache: "no-cache" }).then((res) => {
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(e.request, copy));
       return res;
