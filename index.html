@@ -24,7 +24,9 @@
   h1 { margin: 0 0 12px; font-size: 24px; }
   .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
   #fold { display: none; background: #f1f3f4; padding: 6px 12px; font-size: 14px; font-weight: 600; }
-  .panel.mini .fold-area, .panel.mini .big-btn:disabled, .panel.mini #drive:disabled ~ .hint { display: none; }
+  .panel.mini .fold-area, .panel.mini .big-btn.waiting, .panel.mini #drive.waiting ~ .hint { display: none; }
+  .big-btn.waiting { opacity: .45; }
+  #toast.help { background: #e37400; }
   @media (max-width: 760px) {
     .panel { top: auto; bottom: 0; left: 0; width: 100%; max-height: 62vh; border-radius: 18px 18px 0 0;
       padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
@@ -151,8 +153,8 @@
 
   </div>
   <div id="summary"></div>
-  <button id="drive" class="big-btn" disabled>🚗 Start driving</button>
-  <button id="practice" class="big-btn" disabled>🎮 Practice drive</button>
+  <button id="drive" class="big-btn waiting">🚗 Start driving</button>
+  <button id="practice" class="big-btn waiting">🎮 Practice drive</button>
   <p class="hint">Grown-ups: put the phone in a holder and keep your eyes on the road 👀</p>
   <div class="fold-area">
   <ol id="steps"></ol>
@@ -266,7 +268,7 @@ function searchBox(input, onPick) {
       d.innerHTML = `<b></b><small></small>`;
       d.querySelector("b").textContent = `${p.emoji} ${p.name}`;
       d.querySelector("small").textContent = p.where;
-      d.onmousedown = (e) => { e.preventDefault(); pick(p); };
+      d.addEventListener("pointerdown", (e) => { e.preventDefault(); pick(p); });  // works for mouse and fingers
       list.appendChild(d);
     });
   };
@@ -429,8 +431,8 @@ function clearRoute() {
   if (routeLine) map.removeLayer(routeLine);
   routeLine = null; route = null;
   $("summary").innerHTML = ""; $("steps").innerHTML = "";
-  $("practice").disabled = true;
-  $("drive").disabled = !toPlace;
+  $("practice").classList.add("waiting");
+  $("drive").classList.toggle("waiting", !toPlace);
 }
 
 async function updateRoute() {
@@ -459,8 +461,8 @@ async function updateRoute() {
   $("steps").innerHTML = list.slice(0, 80).map((s) =>
     `<li><span class="icon">${s.icon}</span><span>${s.html}<small>${s.distance > 0 && !r.plane ? mode.verb + " " + formatDist(s.distance) : ""}</small></span></li>`
   ).join("") + (list.length > 80 ? `<li><span class="icon">…</span><span>and ${list.length - 80} more steps!</span></li>` : "");
-  $("practice").disabled = false;
-  $("drive").disabled = r.plane;
+  $("practice").classList.remove("waiting");
+  $("drive").classList.toggle("waiting", r.plane);
 }
 
 const isPhone = () => innerWidth <= 760;
@@ -685,8 +687,26 @@ function stopNav() {
   document.body.classList.remove("driving");
 }
 
-$("practice").onclick = () => { if (route) startNav("sim"); };
-$("drive").onclick = () => { if (toPlace) startNav("gps"); };
+// If something is missing, the buttons tell you what to do
+function needPlace(input, text) {
+  toast(text, true);
+  setFold(false);
+  $(input).focus();
+}
+function wakeUpVoice() {   // phones only let the voice talk after you tap something
+  try { speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch (e) {}
+}
+$("practice").onclick = () => {
+  if (!toPlace) return needPlace("toInput", "First, pick where you want to go in the To box 🏁");
+  if (!fromPlace) return needPlace("fromInput", "Now pick where you start in the From box (or tap 📍 Where I am) 🟢");
+  if (!route) return toast("Still finding the way… try again in a second 🔎", true);
+  wakeUpVoice(); startNav("sim");
+};
+$("drive").onclick = () => {
+  if (!toPlace) return needPlace("toInput", "First, pick where you want to go in the To box 🏁");
+  if (route && route.plane) return toast("No roads go there! Try 🎮 Practice drive to fly ✈️", true);
+  wakeUpVoice(); startNav("gps");
+};
 $("endBtn").onclick = () => {
   stopNav();
   if (route) { drawRoute(route); map.fitBounds(route.points, fitPad()); }
@@ -705,8 +725,9 @@ $("recenter").onclick = () => {
 };
 
 let toastTimer;
-function toast(text) {
+function toast(text, help = false) {
   $("toast").textContent = text; $("toast").classList.add("show");
+  $("toast").classList.toggle("help", help);
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("show"), 3500);
 }
 
